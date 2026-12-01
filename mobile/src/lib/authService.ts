@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import {
   isEmail,
@@ -22,6 +23,14 @@ export type RestoreResult =
   | { state: 'authenticated'; name: string; identifier: string; role?: 'member' | 'admin' }
   | { state: 'unauthenticated' }
   | { state: 'unknown' }; // gagal menghubungi server → jangan paksa logout
+
+/**
+ * Penanda bahwa sesi tersimpan adalah sesi recovery (lupa sandi) yang belum selesai.
+ * Bila aplikasi ditutup paksa di langkah sandi baru, sesi ini tidak boleh dipakai untuk masuk.
+ */
+const RECOVERY_PENDING_KEY = 'auth.recoveryPending';
+const setRecoveryPending = (on: boolean) =>
+  (on ? AsyncStorage.setItem(RECOVERY_PENDING_KEY, '1') : AsyncStorage.removeItem(RECOVERY_PENDING_KEY)).catch(() => {});
 
 const INVALID_CREDENTIALS = 'Email/ID Member atau kata sandi tidak cocok.';
 
@@ -189,8 +198,10 @@ export class AuthService {
       }
       // Bersihkan sesi lokal sebelumnya agar tidak ada konflik sesi pemulihan
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      await setRecoveryPending(true);
       const { error } = await supabase.auth.verifyOtp({ email, token, type: 'recovery' });
       if (error) {
+        await setRecoveryPending(false);
         if (error.message.includes('expired') || error.message.includes('invalid')) {
           return {
             success: false,
@@ -213,6 +224,7 @@ export class AuthService {
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) return { success: false, error: mapAuthError(error) };
       await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+      await setRecoveryPending(false);
       return { success: true };
     } catch (err: any) {
       return { success: false, error: mapAuthError(err) };
@@ -256,11 +268,17 @@ export class AuthService {
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } catch {}
+    await setRecoveryPending(false);
   }
 
   /** Rekonsiliasi sesi tersimpan saat startup (dipanggil sekali). */
   static async restoreSession(): Promise<RestoreResult> {
     try {
+      if ((await AsyncStorage.getItem(RECOVERY_PENDING_KEY).catch(() => null)) === '1') {
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        await setRecoveryPending(false);
+        return { state: 'unauthenticated' };
+      }
       const { data } = await supabase.auth.getSession();
       const session: Session | null = data?.session ?? null;
       if (!session) return { state: 'unauthenticated' };

@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FakeSupabase } from './helpers/fakeSupabase';
 
+const asyncStore = new Map<string, string>();
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (k: string) => asyncStore.get(k) ?? null,
+    setItem: async (k: string, v: string) => void asyncStore.set(k, v),
+    removeItem: async (k: string) => void asyncStore.delete(k),
+  },
+}));
 vi.mock('../src/lib/supabase', async () => {
   const { createFakeSupabase } = await import('./helpers/fakeSupabase');
   return { supabase: createFakeSupabase() };
@@ -287,6 +295,8 @@ describe('AuthService.restoreSession', () => {
   const hasSession = () =>
     supabase.auth.getSession.mockResolvedValue({ data: { session: { user: user() } }, error: null } as never);
 
+  beforeEach(() => asyncStore.clear());
+
   it('tanpa sesi tersimpan → unauthenticated', async () => {
     expect(await AuthService.restoreSession()).toEqual({ state: 'unauthenticated' });
     expect(supabase.auth.getUser).not.toHaveBeenCalled();
@@ -343,6 +353,18 @@ describe('AuthService.restoreSession', () => {
     supabase.auth.getSession.mockRejectedValue(new Error('boom'));
     expect(await AuthService.restoreSession()).toEqual({ state: 'unknown' });
   });
+  it('sesi recovery yang belum selesai (aplikasi ditutup di langkah sandi baru) → unauthenticated', async () => {
+    supabase.auth.verifyOtp.mockResolvedValue({ data: {}, error: null } as never);
+    await AuthService.verifyResetOtp('dio@mail.com', '123456');
+    hasSession();
+    supabase.auth.getUser.mockResolvedValue({ data: { user: user() }, error: null } as never);
+    withProfile(profile());
+    expect(await AuthService.restoreSession()).toEqual({ state: 'unauthenticated' });
+    // penanda dibersihkan: startup berikutnya berjalan normal
+    hasSession();
+    expect((await AuthService.restoreSession()).state).toBe('authenticated');
+  });
+
 });
 
 describe('AuthService.deleteAccount', () => {

@@ -33,6 +33,9 @@ export function YouTubePlayer({ url, title, style }: YouTubePlayerProps) {
 
   const isWeb = Platform.OS === 'web';
 
+  // YouTube menolak embed tanpa origin/Referer (Error 153). HTML inline di WebView berorigin
+  // about:blank, jadi beri baseUrl https dan teruskan origin + referrerpolicy ke iframe.
+  const embedOrigin = 'https://www.youtube-nocookie.com';
   const embedHtml = `
     <!DOCTYPE html>
     <html>
@@ -60,7 +63,8 @@ export function YouTubePlayer({ url, title, style }: YouTubePlayerProps) {
       </head>
       <body>
         <iframe
-          src="https://www.youtube.com/embed/${videoId}?playsinline=1&modestbranding=1&rel=0&autoplay=0"
+          src="${embedOrigin}/embed/${videoId}?playsinline=1&modestbranding=1&rel=0&autoplay=0&origin=${encodeURIComponent(embedOrigin)}"
+          referrerpolicy="strict-origin-when-cross-origin"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowfullscreen>
         </iframe>
@@ -102,7 +106,7 @@ export function YouTubePlayer({ url, title, style }: YouTubePlayerProps) {
               domStorageEnabled
               allowsFullscreenVideo
               originWhitelist={['*']}
-              source={{ html: embedHtml }}
+              source={{ html: embedHtml, baseUrl: embedOrigin }}
               onLoadEnd={() => setLoading(false)}
             />
             {loading && (

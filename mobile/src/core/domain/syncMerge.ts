@@ -10,12 +10,24 @@ export function mergeCompleted(
   return { merged: { ...cloud, ...local }, toUpload };
 }
 
-export function mergeTrades(cloud: Trade[], local: Trade[]): { merged: Trade[]; toUpload: Trade[] } {
+/**
+ * Trade lokal yang belum ada di cloud diunggah. Untuk trade yang ada di keduanya: tanpa `pending`
+ * lokal menang (perilaku lama); dengan `pending` (id yang upsert-nya belum sampai ke cloud) versi
+ * cloud menang kecuali id tersebut masih tertunda, agar editan dari perangkat lain tidak tertimpa
+ * cache lokal yang usang.
+ */
+export function mergeTrades(
+  cloud: Trade[],
+  local: Trade[],
+  pending?: ReadonlySet<string>,
+): { merged: Trade[]; toUpload: Trade[] } {
   const byId = new Map<string, Trade>();
   cloud.forEach((t) => byId.set(t.id, t));
   const toUpload: Trade[] = [];
   local.forEach((t) => {
-    if (!byId.has(t.id)) toUpload.push(t);
+    const inCloud = byId.has(t.id);
+    if (inCloud && pending && !pending.has(t.id)) return;
+    if (!inCloud || pending) toUpload.push(t);
     byId.set(t.id, t);
   });
   const merged = Array.from(byId.values()).sort(compareTradesDesc);

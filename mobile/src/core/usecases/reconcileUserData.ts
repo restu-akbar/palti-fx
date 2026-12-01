@@ -26,7 +26,10 @@ export interface ReconcileResult {
 export function reconcileUserData(cloud: CloudUserData, local: LocalUserData, outbox?: Outbox): ReconcileResult {
   const completed = mergeCompleted(cloud.completed, local.completed);
   const cloudTrades = outbox ? cloud.trades.filter((t) => outbox.trades[t.id] !== 'delete') : cloud.trades;
-  const trades = mergeTrades(cloudTrades, local.trades);
+  const pending = outbox
+    ? new Set(Object.keys(outbox.trades).filter((id) => outbox.trades[id] === 'upsert'))
+    : undefined;
+  const trades = mergeTrades(cloudTrades, local.trades, pending);
   return {
     completed: completed.merged,
     unlocked: local.unlocked ?? {},  // medali hanya lokal

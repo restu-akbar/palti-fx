@@ -36,3 +36,22 @@ it('reconcileUserData: trade yang dihapus lokal tetapi belum terhapus di cloud t
   const r2 = reconcileUserData({ completed: {}, trades: [t('keep'), t('gone')] }, { completed: {}, unlocked: undefined, trades: [t('keep')] });
   assert.deepEqual(r2.trades.map((x) => x.id).sort(), ['gone', 'keep']);
 });
+
+it('reconcileUserData: sinkron antar-perangkat memakai outbox', () => {
+  const t = (id: string, pl = 1): Trade => ({ id, date: '2026-01-01', symbol: 'EURUSD', direction: 'BUY', lot: 0.1, pl, createdAt: 1 });
+  // diedit di perangkat lain: versi cloud menang atas cache lokal yang usang
+  const edit = reconcileUserData(
+    { completed: {}, trades: [t('a', 9)] },
+    { completed: {}, unlocked: undefined, trades: [t('a', 1)] },
+    { trades: {}, lessons: {} }
+  );
+  assert.equal(edit.trades[0].pl, 9);
+  // upsert lokal yang tertunda tetap menang dan diunggah
+  const mine = reconcileUserData(
+    { completed: {}, trades: [t('a', 9)] },
+    { completed: {}, unlocked: undefined, trades: [t('a', 1), t('n')] },
+    { trades: { a: 'upsert', n: 'upsert' }, lessons: {} }
+  );
+  assert.equal(mine.trades.find((x) => x.id === 'a')!.pl, 1);
+  assert.deepEqual(mine.uploads.trades.map((x) => x.id).sort(), ['a', 'n']);
+});
